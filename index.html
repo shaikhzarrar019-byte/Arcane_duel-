@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>ARCANE DUEL: THE ELEMENTAL WAR</title>
+<link rel="icon" href="data:,">
 <script type="importmap">
 {
   "imports": {
@@ -418,4 +419,486 @@
     <div class="title">ARCANE DUEL</div>
     <div class="subtitle">THE ELEMENTAL WAR · V10 FINAL</div>
     <div class="streak-badge" id="streakBadge">WIN STREAK: 0</div>
-    <d
+
+    <div class="sec-lbl">Choose opponent</div>
+    <div class="opp-grid" id="oppGrid">
+      <button class="opp-btn selected" data-mage="ARCHMAGE" data-el="fire"><span class="ic">🔥</span>Archmage<small>Balanced</small></button>
+      <button class="opp-btn" data-mage="FROST LORD" data-el="ice"><span class="ic">❄️</span>Frost Lord<small>Control</small></button>
+      <button class="opp-btn" data-mage="STORM WITCH" data-el="lightning"><span class="ic">⚡</span>Storm Witch<small>Fast</small></button>
+      <button class="opp-btn" data-mage="VOID KING" data-el="dark"><span class="ic">🌑</span>Void King<small>Heavy</small></button>
+    </div>
+
+    <div class="sec-lbl">Difficulty</div>
+    <div class="diff-row" id="diffRow">
+      <button class="diff-btn" data-diff="easy">Apprentice</button>
+      <button class="diff-btn selected" data-diff="normal">Mage</button>
+      <button class="diff-btn" data-diff="hard">Archmage</button>
+    </div>
+
+    <div class="sec-lbl">Mode</div>
+    <div class="mode-row" id="modeRow">
+      <button class="mode-btn selected" data-mode="duel">Solo Duel</button>
+      <button class="mode-btn" data-mode="survival">Survival</button>
+    </div>
+
+    <button class="play-btn" id="btnPlay">ENTER THE ARENA</button>
+    <div class="ctrl-note">Move with WASD or the joystick. Cast with hold, dash with Shift, and ward with right-click or the blue button.</div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+  const hud = document.getElementById('hud');
+  const menu = document.getElementById('menuModal');
+  const pauseModal = document.getElementById('pauseModal');
+  const keys = {};
+  let width = 0, height = 0, dpr = 1;
+  let running = false, paused = false, started = false;
+  let lastTime = performance.now();
+  let difficulty = 'normal';
+  let mode = 'duel';
+  let opponentName = 'ARCHMAGE';
+  let opponentElement = 'fire';
+  let playerElement = 'fire';
+  let playerWins = 0, enemyWins = 0, streak = 0;
+  let chargeStart = 0, casting = false, enemyCast = 0;
+  let specialCd = 0, dodgeCd = 0;
+  let projectiles = [], particles = [];
+
+  const elements = {
+    fire: { color: '#ff6b2b', icon: '🔥' },
+    ice: { color: '#38bdf8', icon: '❄️' },
+    lightning: { color: '#c084fc', icon: '⚡' },
+    poison: { color: '#4ade80', icon: '☠️' },
+    light: { color: '#fde047', icon: '✨' },
+    dark: { color: '#e879f9', icon: '🌑' }
+  };
+
+  const player = { x: 0.28, y: 0.58, r: 20, hp: 100, mp: 100, vx: 0, vy: 0, block: false, inv: 0, dodge: 0 };
+  const enemy = { x: 0.72, y: 0.58, r: 20, hp: 100, mp: 100, vx: 0, vy: 0, block: false, inv: 0, dodge: 0 };
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.round(width * dpr);
+    canvas.height = Math.round(height * dpr);
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function resetCombat() {
+    Object.assign(player, { x: 0.28, y: 0.58, hp: 100, mp: 100, vx: 0, vy: 0, block: false, inv: 0, dodge: 0 });
+    Object.assign(enemy, { x: 0.72, y: 0.58, hp: 100, mp: 100, vx: 0, vy: 0, block: false, inv: 0, dodge: 0 });
+    projectiles = [];
+    particles = [];
+    specialCd = 0;
+    dodgeCd = 0;
+    enemyCast = 0;
+  }
+
+  function startGame() {
+    resetCombat();
+    playerWins = 0;
+    enemyWins = 0;
+    streak = 0;
+    started = true;
+    running = true;
+    paused = false;
+    menu.style.display = 'none';
+    pauseModal.style.display = 'none';
+    hud.style.display = 'block';
+    document.getElementById('pWins').textContent = '0';
+    document.getElementById('eWins').textContent = '0';
+    document.getElementById('eMageTitle').textContent = opponentName;
+    document.getElementById('eElemName').textContent = opponentElement.toUpperCase();
+    document.getElementById('pElemName').textContent = playerElement.toUpperCase();
+    showBanner('FIGHT', 'WIN THE DUEL');
+  }
+
+  function showBanner(text, sub) {
+    const banner = document.getElementById('banner');
+    const subBanner = document.getElementById('subBanner');
+    banner.textContent = text;
+    banner.className = 'show';
+    subBanner.textContent = sub || '';
+    subBanner.className = sub ? 'show' : '';
+    setTimeout(() => { banner.className = ''; subBanner.className = ''; }, 900);
+  }
+
+  function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
+
+  function normDist(a, b) {
+    const dx = (b.x - a.x) * width;
+    const dy = (b.y - a.y) * height;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function cast(from, to, charge = 0.35) {
+    if (from.mp < 8) return;
+    from.mp -= 8;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const len = Math.sqrt(dx * dx + dy * dy) || 1;
+    const element = from === player ? playerElement : opponentElement;
+    projectiles.push({
+      x: from.x, y: from.y,
+      vx: dx / len * (0.42 + charge * 0.35),
+      vy: dy / len * (0.42 + charge * 0.35),
+      owner: from === player ? 'player' : 'enemy',
+      charge,
+      element,
+      life: 3
+    });
+  }
+
+  function special() {
+    if (!running || paused || specialCd > 0 || player.mp < 28) return;
+    player.mp -= 28;
+    specialCd = 9;
+    for (let i = 0; i < 7; i++) {
+      const angle = (i - 3) * 0.14;
+      const dx = enemy.x - player.x;
+      const dy = enemy.y - player.y;
+      const base = Math.atan2(dy, dx);
+      projectiles.push({
+        x: player.x, y: player.y,
+        vx: Math.cos(base + angle) * 0.58,
+        vy: Math.sin(base + angle) * 0.58,
+        owner: 'player', charge: 0.9, element: playerElement, life: 2.5
+      });
+    }
+  }
+
+  function dodge() {
+    if (!running || paused || dodgeCd > 0) return;
+    dodgeCd = 3;
+    player.inv = 0.55;
+    const ax = (keys.d || keys.ArrowRight ? 1 : 0) - (keys.a || keys.ArrowLeft ? 1 : 0);
+    const ay = (keys.s || keys.ArrowDown ? 1 : 0) - (keys.w || keys.ArrowUp ? 1 : 0);
+    player.dodge = 0.25;
+    player.vx = ax * 0.5 || (enemy.x < player.x ? -0.5 : 0.5);
+    player.vy = ay * 0.5;
+  }
+
+  function damage(target, amount, element) {
+    if (target.inv > 0) return;
+    if (target.block) amount *= 0.28;
+    target.hp = clamp(target.hp - amount, 0, 100);
+    if (target === player) {
+      streak = 0;
+      burst(target.x, target.y, elements[element].color);
+    } else {
+      burst(target.x, target.y, elements[element].color);
+    }
+  }
+
+  function burst(x, y, color) {
+    for (let i = 0; i < 12; i++) {
+      particles.push({ x, y, vx: (Math.random() - 0.5) * 0.7, vy: (Math.random() - 0.5) * 0.7, life: 0.5, color });
+    }
+  }
+
+  function update(dt) {
+    if (!running || paused) return;
+    dt = Math.min(dt, 0.033);
+    player.mp = clamp(player.mp + dt * 9, 0, 100);
+    enemy.mp = clamp(enemy.mp + dt * 8, 0, 100);
+    specialCd = Math.max(0, specialCd - dt);
+    dodgeCd = Math.max(0, dodgeCd - dt);
+    player.inv = Math.max(0, player.inv - dt);
+    enemy.inv = Math.max(0, enemy.inv - dt);
+
+    let ax = (keys.d || keys.ArrowRight ? 1 : 0) - (keys.a || keys.ArrowLeft ? 1 : 0);
+    let ay = (keys.s || keys.ArrowDown ? 1 : 0) - (keys.w || keys.ArrowUp ? 1 : 0);
+    if (Math.hypot(ax, ay) > 1) { ax /= Math.hypot(ax, ay); ay /= Math.hypot(ax, ay); }
+    if (player.dodge > 0) player.dodge -= dt;
+    else {
+      player.vx += (ax * 0.38 - player.vx) * Math.min(1, dt * 10);
+      player.vy += (ay * 0.38 - player.vy) * Math.min(1, dt * 10);
+    }
+    player.x = clamp(player.x + player.vx * dt, 0.05, 0.95);
+    player.y = clamp(player.y + player.vy * dt, 0.24, 0.86);
+
+    const distance = normDist(enemy, player);
+    const desired = difficulty === 'easy' ? 260 : difficulty === 'hard' ? 150 : 210;
+    let ex = 0, ey = 0;
+    if (distance > desired) { ex = player.x - enemy.x; ey = player.y - enemy.y; }
+    else if (distance < desired * 0.7) { ex = enemy.x - player.x; ey = enemy.y - player.y; }
+    const elen = Math.sqrt(ex * ex + ey * ey) || 1;
+    const enemySpeed = difficulty === 'easy' ? 0.16 : difficulty === 'hard' ? 0.25 : 0.21;
+    enemy.x = clamp(enemy.x + ex / elen * enemySpeed * dt, 0.05, 0.95);
+    enemy.y = clamp(enemy.y + ey / elen * enemySpeed * dt, 0.24, 0.86);
+
+    enemyCast += dt;
+    const enemyDelay = difficulty === 'easy' ? 2.1 : difficulty === 'hard' ? 0.85 : 1.35;
+    if (enemyCast > enemyDelay) {
+      enemyCast = 0;
+      if (enemy.mp >= 8) cast(enemy, player, 0.25 + Math.random() * 0.5);
+    }
+
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const p = projectiles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      const target = p.owner === 'player' ? enemy : player;
+      const hitDistance = Math.hypot((p.x - target.x) * width, (p.y - target.y) * height);
+      if (hitDistance < 34) {
+        damage(target, 7 + p.charge * 13, p.element);
+        projectiles.splice(i, 1);
+        continue;
+      }
+      if (p.life <= 0 || p.x < -0.05 || p.x > 1.05 || p.y < 0.1 || p.y > 1) projectiles.splice(i, 1);
+    }
+
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    if (player.hp <= 0 || enemy.hp <= 0) endRound(player.hp > enemy.hp ? 'player' : 'enemy');
+    updateHud();
+  }
+
+  function endRound(winner) {
+    running = false;
+    if (winner === 'player') {
+      playerWins++;
+      streak++;
+      document.getElementById('pWins').textContent = playerWins;
+      showBanner('VICTORY', 'WIN STREAK: ' + streak);
+    } else {
+      enemyWins++;
+      streak = 0;
+      document.getElementById('eWins').textContent = enemyWins;
+      showBanner('DEFEAT', 'THE ENEMY PREVAILS');
+    }
+    setTimeout(() => {
+      resetCombat();
+      running = true;
+    }, 1800);
+  }
+
+  function updateHud() {
+    document.getElementById('pHpFill').style.width = player.hp + '%';
+    document.getElementById('eHpFill').style.width = enemy.hp + '%';
+    document.getElementById('pHpText').textContent = Math.ceil(player.hp);
+    document.getElementById('eHpText').textContent = Math.ceil(enemy.hp);
+    document.getElementById('pMpFill').style.width = player.mp + '%';
+    document.getElementById('eMpFill').style.width = enemy.mp + '%';
+    document.getElementById('streakBadge').textContent = 'WIN STREAK: ' + streak;
+    document.getElementById('spCd').style.opacity = specialCd > 0 ? '1' : '0';
+    document.getElementById('spCd').textContent = specialCd > 0 ? Math.ceil(specialCd) : '';
+    document.getElementById('dgCd').style.opacity = dodgeCd > 0 ? '1' : '0';
+    document.getElementById('dgCd').textContent = dodgeCd > 0 ? Math.ceil(dodgeCd) : '';
+  }
+
+  function drawMage(fighter, isPlayer) {
+    const x = fighter.x * width, y = fighter.y * height;
+    const element = isPlayer ? playerElement : opponentElement;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.shadowBlur = 28;
+    ctx.shadowColor = elements[element].color;
+    ctx.fillStyle = isPlayer ? '#3159b9' : '#7b203e';
+    ctx.beginPath();
+    ctx.arc(0, 0, fighter.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = elements[element].color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#f3f6ff';
+    ctx.beginPath();
+    ctx.arc(0, -5, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#15182d';
+    ctx.beginPath();
+    ctx.moveTo(-9, -8);
+    ctx.lineTo(0, -22);
+    ctx.lineTo(9, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw() {
+    const grad = ctx.createRadialGradient(width * 0.5, height * 0.48, 20, width * 0.5, height * 0.48, width * 0.75);
+    grad.addColorStop(0, '#1b2352');
+    grad.addColorStop(0.55, '#0b1029');
+    grad.addColorStop(1, '#050611');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.strokeStyle = 'rgba(130,170,255,0.12)';
+    ctx.lineWidth = 1;
+    for (let r = 100; r < Math.max(width, height); r += 100) {
+      ctx.beginPath();
+      ctx.arc(width * 0.5, height * 0.58, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    ctx.beginPath();
+    ctx.ellipse(width * 0.5, height * 0.67, width * 0.33, height * 0.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (started) {
+      for (const p of projectiles) {
+        ctx.save();
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = elements[p.element].color;
+        ctx.fillStyle = elements[p.element].color;
+        ctx.beginPath();
+        ctx.arc(p.x * width, p.y * height, 6 + p.charge * 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (const p of particles) {
+        ctx.globalAlpha = clamp(p.life * 2, 0, 1);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x * width, p.y * height, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      drawMage(player, true);
+      drawMage(enemy, false);
+    }
+  }
+
+  function loop(now) {
+    const dt = (now - lastTime) / 1000;
+    lastTime = now;
+    update(dt);
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    if (e.code === 'Space') e.preventDefault();
+    if (e.key === 'Escape' && started) togglePause();
+    if (e.key.toLowerCase() === 'e') special();
+    if (e.key === 'Shift') dodge();
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+  window.addEventListener('blur', () => { if (started && running) togglePause(); });
+  window.addEventListener('contextmenu', e => e.preventDefault());
+
+  window.addEventListener('keydown', e => {
+    if (['1','2','3','4','5','6'].includes(e.key)) setElement(['fire','ice','lightning','poison','light','dark'][Number(e.key)-1]);
+  });
+
+  function setElement(element) {
+    playerElement = element;
+    document.querySelectorAll('.elem-btn').forEach(b => b.classList.toggle('active', b.dataset.el === element));
+    document.getElementById('pElemName').textContent = element.toUpperCase();
+  }
+
+  document.querySelectorAll('.elem-btn').forEach(b => b.addEventListener('pointerdown', () => setElement(b.dataset.el)));
+  document.getElementById('btnSpecial').addEventListener('pointerdown', special);
+  document.getElementById('btnDodge').addEventListener('pointerdown', dodge);
+  document.getElementById('btnJump').addEventListener('pointerdown', () => { player.vy -= 0.18; });
+
+  const castBtn = document.getElementById('btnCast');
+  function beginCast() {
+    if (!running || paused) return;
+    casting = true;
+    chargeStart = performance.now();
+    castBtn.classList.add('charging');
+  }
+  function releaseCast() {
+    if (!casting) return;
+    casting = false;
+    castBtn.classList.remove('charging');
+    const charge = clamp((performance.now() - chargeStart) / 1800, 0.1, 1);
+    cast(player, enemy, charge);
+  }
+  castBtn.addEventListener('pointerdown', e => { e.preventDefault(); beginCast(); });
+  window.addEventListener('pointerup', releaseCast);
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button === 0) beginCast();
+  });
+  canvas.addEventListener('pointerup', releaseCast);
+  canvas.addEventListener('pointerdown', e => { if (e.button === 2) player.block = true; });
+  canvas.addEventListener('pointerup', e => { if (e.button === 2) player.block = false; });
+  document.getElementById('btnBlock').addEventListener('pointerdown', () => player.block = true);
+  document.getElementById('btnBlock').addEventListener('pointerup', () => player.block = false);
+  document.getElementById('btnBlock').addEventListener('pointerleave', () => player.block = false);
+
+  const joyBase = document.getElementById('joyBase');
+  const joyKnob = document.getElementById('joyKnob');
+  let joyActive = false;
+  function moveJoy(e) {
+    if (!joyActive) return;
+    const rect = joyBase.getBoundingClientRect();
+    let dx = e.clientX - (rect.left + rect.width / 2);
+    let dy = e.clientY - (rect.top + rect.height / 2);
+    const len = Math.hypot(dx, dy);
+    if (len > 42) { dx = dx / len * 42; dy = dy / len * 42; }
+    joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
+    keys.d = dx > 12;
+    keys.a = dx < -12;
+    keys.s = dy > 12;
+    keys.w = dy < -12;
+  }
+  joyBase.addEventListener('pointerdown', e => { joyActive = true; joyBase.setPointerCapture(e.pointerId); moveJoy(e); });
+  joyBase.addEventListener('pointermove', moveJoy);
+  function endJoy() {
+    joyActive = false;
+    joyKnob.style.transform = 'translate(-50%, -50%)';
+    keys.d = keys.a = keys.s = keys.w = false;
+  }
+  joyBase.addEventListener('pointerup', endJoy);
+  joyBase.addEventListener('pointercancel', endJoy);
+
+  document.querySelectorAll('.opp-btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.opp-btn').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    opponentName = b.dataset.mage;
+    opponentElement = b.dataset.el;
+  }));
+  document.querySelectorAll('.diff-btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.diff-btn').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    difficulty = b.dataset.diff;
+  }));
+  document.querySelectorAll('.mode-btn').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(x => x.classList.remove('selected'));
+    b.classList.add('selected');
+    mode = b.dataset.mode;
+  }));
+  document.getElementById('btnPlay').addEventListener('click', startGame);
+
+  function togglePause() {
+    if (!started) return;
+    paused = !paused;
+    pauseModal.style.display = paused ? 'flex' : 'none';
+  }
+  document.getElementById('btnPause').addEventListener('click', togglePause);
+  document.getElementById('btnResume').addEventListener('click', togglePause);
+  document.getElementById('btnRestartRound').addEventListener('click', () => { resetCombat(); paused = false; running = true; pauseModal.style.display = 'none'; });
+  document.getElementById('btnChangeSetup').addEventListener('click', () => { paused = false; running = false; started = false; hud.style.display = 'none'; pauseModal.style.display = 'none'; menu.style.display = 'flex'; });
+
+  document.getElementById('btnMute').addEventListener('click', e => {
+    e.currentTarget.textContent = e.currentTarget.textContent.includes('ON') ? 'SFX: OFF' : 'SFX: ON';
+  });
+  document.getElementById('btnGfx').addEventListener('click', e => {
+    const labels = ['GFX: LOW', 'GFX: MED', 'GFX: HIGH'];
+    const current = labels.indexOf(e.currentTarget.textContent);
+    e.currentTarget.textContent = labels[(current + 1) % labels.length];
+  });
+
+  resize();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
