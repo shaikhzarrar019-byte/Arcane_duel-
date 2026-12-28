@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>ARCANE DUEL: THE ELEMENTAL WAR</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05060f; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: #f2f4ff; touch-action: none; }
+  #gameCanvas { display: block; width: 100%; height: 100%; }
+
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 2;
+    background: radial-gradient(circle at center, transparent 58%, rgba(4, 5, 14, 0.58) 100%);
+  }
+
+  /* HUD */
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 5; }
+  .top-bar {
+    position: absolute; top: 10px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+  }
+  .fighter-panel {
+    width: 38%; max-width: 340px;
+    background: rgba(8, 10, 24, 0.78);
+    border: 1px solid rgba(170, 195, 255, 0.24); border-radius: 14px; padding: 8px 11px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  .fighter-header { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 800; letter-spacing: 0.7px; margin-bottom: 5px; }
+  .hp-wrap, .mp-wrap { width: 100%; background: rgba(255,255,255,0.09); border-radius: 99px; overflow: hidden; }
+  .hp-wrap { height: 11px; margin-bottom: 4px; border: 1px solid rgba(255,255,255,0.14); }
+  .mp-wrap { height: 6px; }
+  .hp-fill { height: 100%; width: 100%; transition: width 0.12s ease-out; border-radius: 99px; }
+  #pHpFill { background: linear-gradient(90deg, #16c773, #69ffae); }
+  #eHpFill { background: linear-gradient(90deg, #ff2e55, #ff7c5c); }
+  .mp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #3b82f6, #67e8f9); transition: width 0.08s linear; }
+  .status-row { display: flex; gap: 5px; margin-top: 5px; min-height: 18px; flex-wrap: wrap; }
+  .status-pill {
+    font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 99px;
+    letter-spacing: 0.4px; text-transform: uppercase;
+  }
+  .st-burn { background: rgba(255, 90, 20, 0.38); border: 1px solid #ff6b2b; color: #ffd4b8; }
+  .st-freeze { background: rgba(56, 189, 248, 0.38); border: 1px solid #38bdf8; color: #d8f3ff; }
+  .st-shock { background: rgba(168, 85, 247, 0.38); border: 1px solid #c084fc; color: #f3e8ff; }
+  .st-poison { background: rgba(34, 197, 94, 0.38); border: 1px solid #4ade80; color: #dcfce7; }
+  .st-dazzle { background: rgba(250, 204, 21, 0.38); border: 1px solid #fde047; color: #fef9c3; }
+  .st-void { background: rgba(147, 51, 234, 0.42); border: 1px solid #e879f9; color: #fae8ff; }
+
+  /* Enemy Cast Telegraph Bar */
+  #castWarn {
+    margin-top: 5px; height: 5px; width: 100%; border-radius: 99px;
+    background: rgba(255,255,255,0.08); overflow: hidden; opacity: 0; transition: opacity 0.1s;
+  }
+  #castWarn.active { opacity: 1; }
+  #castWarnFill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd479, #ff4d4d); border-radius: 99px; }
+
+  /* Beam Struggle Tug-of-War HUD */
+  #struggleBar {
+    position: fixed; top: 76px; left: 50%; transform: translateX(-50%);
+    width: min(340px, 78vw); z-index: 8; pointer-events: none;
+    background: rgba(8, 10, 24, 0.88); border: 1px solid rgba(255, 225, 140, 0.55);
+    border-radius: 12px; padding: 6px 10px; box-shadow: 0 0 24px rgba(255, 200, 90, 0.35);
+    display: none;
+  }
+  #struggleBar.active { display: block; }
+  #struggleTitle {
+    font-size: 10px; font-weight: 900; letter-spacing: 1.8px; text-align: center;
+    color: #ffe58f; margin-bottom: 4px;
+  }
+  .struggle-track {
+    position: relative; width: 100%; height: 10px; border-radius: 99px;
+    background: rgba(255, 60, 90, 0.35); overflow: hidden; border: 1px solid rgba(255,255,255,0.22);
+  }
+  #struggleFill {
+    height: 100%; width: 50%; border-radius: 99px;
+    background: linear-gradient(90deg, #34d399, #fde047); transition: width 0.06s linear;
+  }
+  #struggleMarker {
+    position: absolute; top: -2px; width: 6px; height: 14px; border-radius: 3px;
+    background: #ffffff; box-shadow: 0 0 10px #fff; left: 50%; transform: translateX(-50%);
+  }
+
+  .center-score {
+    display: flex; flex-direction: column; align-items: center;
+    background: rgba(8, 10, 24, 0.82);
+    border: 1px solid rgba(255, 215, 120, 0.34); border-radius: 14px; padding: 6px 12px;
+    min-width: 108px; text-align: center;
+  }
+  .round-lbl { font-size: 10px; color: #ffd479; letter-spacing: 1.6px; font-weight: 800; }
+  .score-val { font-size: 18px; font-weight: 900; letter-spacing: 2px; }
+  .top-btns { display: flex; gap: 6px; margin-top: 4px; pointer-events: auto; }
+  .mini-btn {
+    background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22);
+    color: #fff; font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 6px; cursor: pointer;
+  }
+
+  /* Banner & Countdown */
+  #banner {
+    position: absolute; top: 34%; left: 50%; transform: translate(-50%, -50%) scale(0.85);
+    font-size: clamp(28px, 6vw, 54px); font-weight: 900; letter-spacing: 3px; text-transform: uppercase;
+    text-shadow: 0 0 28px rgba(130, 180, 255, 0.95), 0 4px 14px #000;
+    opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none; text-align: center;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner.countdown-big {
+    font-size: clamp(58px, 13vw, 102px);
+    text-shadow: 0 0 45px rgba(255, 212, 121, 0.95), 0 6px 22px #000;
+  }
+  #subBanner {
+    position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%);
+    font-size: clamp(12px, 2.4vw, 16px); font-weight: 700; letter-spacing: 2.2px; text-transform: uppercase;
+    color: #cbd8ff; text-shadow: 0 2px 10px #000;
+    opacity: 0; transition: opacity 0.2s; pointer-events: none; text-align: center;
+  }
+  #subBanner.show { opacity: 0.95; }
+
+  /* Controls */
+  #joystickZone {
+    position: absolute; bottom: 20px; left: 20px; width: 132px; height: 132px;
+    pointer-events: auto; touch-action: none;
+  }
+  .joy-base {
+    width: 100%; height: 100%; border-radius: 50%;
+    background: radial-gradient(circle, rgba(120,160,255,0.16), rgba(8,12,28,0.52));
+    border: 2px solid rgba(160, 195, 255, 0.38); position: relative;
+  }
+  .joy-knob {
+    width: 52px; height: 52px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #b8d6ff, #365ac9);
+    border: 2px solid rgba(255,255,255,0.75);
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    box-shadow: 0 0 16px rgba(90, 150, 255, 0.7);
+  }
+
+  .elem-bar {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; pointer-events: auto;
+    background: rgba(8, 10, 24, 0.84);
+    padding: 7px 9px; border-radius: 18px; border: 1px solid rgba(255,255,255,0.18);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.55);
+  }
+  .elem-btn {
+    width: 40px; height: 40px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.06); color: #fff; font-size: 17px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; transition: transform 0.12s, box-shadow 0.15s;
+  }
+  .elem-btn span.key { font-size: 8px; opacity: 0.72; position: absolute; bottom: 1px; font-weight: 800; }
+  .elem-btn.active[data-el="fire"] { border-color: #ff6b2b; background: rgba(255, 90, 20, 0.38); box-shadow: 0 0 14px #ff5a14; transform: scale(1.08); }
+  .elem-btn.active[data-el="ice"] { border-color: #38bdf8; background: rgba(56, 189, 248, 0.38); box-shadow: 0 0 14px #38bdf8; transform: scale(1.08); }
+  .elem-btn.active[data-el="lightning"] { border-color: #c084fc; background: rgba(168, 85, 247, 0.38); box-shadow: 0 0 14px #a855f7; transform: scale(1.08); }
+  .elem-btn.active[data-el="poison"] { border-color: #4ade80; background: rgba(34, 197, 94, 0.38); box-shadow: 0 0 14px #22c55e; transform: scale(1.08); }
+  .elem-btn.active[data-el="light"] { border-color: #fde047; background: rgba(250, 204, 21, 0.38); box-shadow: 0 0 16px #facc15; transform: scale(1.08); }
+  .elem-btn.active[data-el="dark"] { border-color: #e879f9; background: rgba(147, 51, 234, 0.44); box-shadow: 0 0 16px #c026d3; transform: scale(1.08); }
+
+  .action-pad {
+    position: absolute; bottom: 18px; right: 18px; width: 174px; height: 164px;
+    pointer-events: auto; touch-action: none;
+  }
+  .act-btn {
+    position: absolute; border-radius: 50%; border: 2px solid rgba(255,255,255,0.38);
+    color: #fff; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.55); overflow: hidden;
+    transition: transform 0.08s, box-shadow 0.12s;
+  }
+  .act-btn:active, .act-btn.pressed { transform: scale(0.92); }
+  .act-btn small { font-size: 9px; opacity: 0.85; letter-spacing: 0.4px; }
+  #btnCast {
+    width: 74px; height: 74px; right: 0; bottom: 4px; font-size: 13px;
+    background: radial-gradient(circle at 35% 30%, #ff8b4d, #d9381e);
+    border-color: #ffc299;
+  }
+  #btnCast.charging {
+    transform: scale(1.06);
+    box-shadow: 0 0 22px rgba(255, 190, 90, 0.85), 0 0 8px #fff;
+    border-color: #fff;
+  }
+  #btnCast.max-charge {
+    transform: scale(1.12);
+    box-shadow: 0 0 32px #fff, 0 0 18px #ffd479;
+    border-color: #fff;
+  }
+  #chargeBarWrap {
+    position: absolute; bottom: 122px; left: 50%; transform: translateX(-50%);
+    width: 170px; text-align: center; opacity: 0; transition: opacity 0.12s;
+    pointer-events: none;
+  }
+  #chargeBarWrap.active { opacity: 1; }
+  #chargeLabel {
+    font-size: 10px; font-weight: 900; letter-spacing: 1.5px; color: #ffe599;
+    text-shadow: 0 1px 6px #000; margin-bottom: 3px;
+  }
+  .charge-track {
+    width: 100%; height: 8px; border-radius: 99px;
+    background: rgba(8, 10, 24, 0.82); border: 1px solid rgba(255,255,255,0.28);
+    overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.6);
+  }
+  #chargeFill {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #f97316, #facc15, #ffffff);
+  }
+  #btnSpecial {
+    width: 60px; height: 60px; right: 80px; bottom: 6px; font-size: 11px;
+    background: radial-gradient(circle at 35% 30%, #a855f7, #5b21b6);
+    border-color: #e9d5ff;
+  }
+  #btnBlock {
+    width: 56px; height: 56px; right: 8px; bottom: 88px; font-size: 11px;
+    background: radial-gradient(circle at 35% 30%, #38bdf8, #0369a1);
+    border-color: #bae6fd;
+  }
+  #btnBlock.alert {
+    box-shadow: 0 0 22px #67e8f9, 0 0 8px #fff;
+    border-color: #fff;
+  }
+  #btnDodge {
+    width: 52px; height: 52px; right: 74px; bottom: 76px; font-size: 10px;
+    background: radial-gradient(circle at 35% 30%, #34d399, #047857);
+  }
+  #btnJump {
+    width: 44px; height: 44px; right: 132px; bottom: 44px; font-size: 10px;
+    background: rgba(255,255,255,0.16);
+  }
+  .cd-overlay {
+    position: absolute; inset: 0; background: rgba(0,0,0,0.7);
+    display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 900;
+    opacity: 0; pointer-events: none;
+  }
+
+  .hint-desktop {
+    position: absolute; bottom: 118px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; color: rgba(210, 225, 255, 0.6); white-space: nowrap;
+    text-shadow: 0 1px 5px #000;
+  }
+  @media (max-width: 768px) { .hint-desktop { display: none; } }
+
+  /* Overlay Menus */
+  .modal {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at center, rgba(16, 20, 46, 0.78), rgba(4, 5, 14, 0.94));
+    z-index: 20; padding: 16px;
+  }
+  .card {
+    width: 100%; max-width: 490px; max-height: 94vh; overflow-y: auto; text-align: center;
+    background: rgba(12, 15, 34, 0.95); border: 1px solid rgba(160, 190, 255, 0.3);
+    border-radius: 20px; padding: 18px 16px; box-shadow: 0 24px 70px rgba(0,0,0,0.75);
+  }
+  .sec-lbl {
+    font-size: 10px; font-weight: 800; letter-spacing: 1.8px; color: #9db2e0;
+    text-transform: uppercase; margin: 10px 0 7px; text-align: left;
+  }
+  .opp-grid {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 12px;
+  }
+  .opp-btn {
+    padding: 7px 4px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.05); color: #dce6ff; font-size: 10px; font-weight: 700;
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    transition: transform 0.1s, border-color 0.15s, box-shadow 0.15s;
+  }
+  .opp-btn span.ic { font-size: 16px; }
+  .opp-btn small { font-size: 8.5px; color: #93a7d4; font-weight: 600; }
+  .opp-btn.selected {
+    background: rgba(129, 140, 248, 0.32); border-color: #a5b4fc; color: #fff;
+    box-shadow: 0 0 14px rgba(129, 140, 248, 0.5); transform: scale(1.03);
+  }
+  .title {
+    font-size: clamp(26px, 6vw, 36px); font-weight: 900; letter-spacing: 2px;
+    background: linear-gradient(135deg, #ffd479, #ff6b2b, #38bdf8, #c084fc);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .subtitle { font-size: 12px; letter-spacing: 3px; color: #9db2e0; margin: 4px 0 16px; font-weight: 700; }
+  .elem-preview { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 14px 0 18px; }
+  .ep-item {
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 11px; padding: 8px 4px; font-size: 11px;
+  }
+  .ep-item div { font-size: 20px; margin-bottom: 2px; }
+  .ep-item small { display: block; font-size: 9px; color: #9db2e0; margin-top: 2px; }
+  .mode-row { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+  .mode-btn {
+    flex: 1; padding: 9px 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.06); color: #cdd9f8; font-weight: 700; font-size: 12px; cursor: pointer;
+  }
+  .mode-btn.selected {
+    background: rgba(249, 115, 22, 0.34); border-color: #fb923c; color: #fff;
+    box-shadow: 0 0 14px rgba(251, 146, 60, 0.45);
+  }
+  .streak-badge {
+    font-size: 11px; font-weight: 800; color: #ffd479; letter-spacing: 1px;
+    margin-bottom: 8px; text-transform: uppercase;
+  }
+  .pause-actions { display: flex; flex-direction: column; gap: 9px; margin-top: 12px; }
+  .sec-btn {
+    width: 100%; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.24);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 14px; font-weight: 800; cursor: pointer;
+  }
+  .diff-row { display: flex; gap: 8px; justify-content: center; margin-bottom: 16px; }
+  .diff-btn {
+    flex: 1; padding: 9px 6px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.06); color: #cdd9f8; font-weight: 700; font-size: 12px; cursor: pointer;
+  }
+  .diff-btn.selected {
+    background: rgba(99, 102, 241, 0.38); border-color: #818cf8; color: #fff;
+    box-shadow: 0 0 16px rgba(129, 140, 248, 0.55);
+  }
+  .play-btn {
+    width: 100%; padding: 14px; border-radius: 12px; border: none; cursor: pointer;
+    background: linear-gradient(135deg, #f97316, #a855f7); color: #fff;
+    font-size: 16px; font-weight: 900; letter-spacing: 1.5px;
+    box-shadow: 0 8px 28px rgba(168, 85, 247, 0.5);
+  }
+  .play-btn:active { transform: scale(0.98); }
+  .ctrl-note { margin-top: 12px; font-size: 11px; color: #8c9ec7; line-height: 1.5; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+<div id="vignette"></div>
+
+<!-- HUD -->
+<div id="hud">
+  <div class="top-bar">
+    <div class="fighter-panel">
+      <div class="fighter-header">
+        <span>YOU · <span id="pElemName" style="color:#ff8b4d">FIRE</span></span>
+        <span id="pHpText">100</span>
+      </div>
+      <div class="hp-wrap"><div class="hp-fill" id="pHpFill"></div></div>
+      <div class="mp-wrap"><div class="mp-fill" id="pMpFill"></div></div>
+      <div class="status-row" id="pStatus"></div>
+    </div>
+
+    <div class="center-score">
+      <div class="round-lbl" id="roundLbl">ROUND 1</div>
+      <div class="score-val"><span id="pWins" style="color:#69ffae">0</span> - <span id="eWins" style="color:#ff6b7a">0</span></div>
+      <div class="top-btns">
+        <button class="mini-btn" id="btnGfx">GFX: MED</button>
+        <button class="mini-btn" id="btnMute">SFX: ON</button>
+        <button class="mini-btn" id="btnPause">PAUSE</button>
+      </div>
+    </div>
+
+    <div class="fighter-panel">
+      <div class="fighter-header">
+        <span id="eHpText">100</span>
+        <span><span id="eElemName" style="color:#38bdf8">ICE</span> · <span id="eMageTitle">ARCHMAGE</span></span>
+      </div>
+      <div class="hp-wrap"><div class="hp-fill" id="eHpFill"></div></div>
+      <div class="mp-wrap"><div class="mp-fill" id="eMpFill"></div></div>
+      <div id="castWarn"><div id="castWarnFill"></div></div>
+      <div class="status-row" id="eStatus"></div>
+    </div>
+  </div>
+
+  <div id="struggleBar">
+    <div id="struggleTitle">BEAM STRUGGLE — TAP CAST!</div>
+    <div class="struggle-track">
+      <div id="struggleFill"></div>
+      <div id="struggleMarker"></div>
+    </div>
+  </div>
+  <div id="banner">3</div>
+  <div id="subBanner">GET READY</div>
+
+  <div id="chargeBarWrap"><div id="chargeLabel">CHARGING...</div><div class="charge-track"><div id="chargeFill"></div></div></div>
+  <div class="hint-desktop">WASD Move · SPACE Jump · SHIFT Dodge · Tap/Hold LMB Cast/Charge · E Special · RMB Ward · 1-6 Elements</div>
+
+  <div id="joystickZone">
+    <div class="joy-base" id="joyBase">
+      <div class="joy-knob" id="joyKnob"></div>
+    </div>
+  </div>
+
+  <div class="elem-bar">
+    <button class="elem-btn active" data-el="fire" title="Fire (1)">🔥<span class="key">1</span></button>
+    <button class="elem-btn" data-el="ice" title="Ice (2)">❄️<span class="key">2</span></button>
+    <button class="elem-btn" data-el="lightning" title="Lightning (3)">⚡<span class="key">3</span></button>
+    <button class="elem-btn" data-el="poison" title="Poison (4)">☠️<span class="key">4</span></button>
+    <button class="elem-btn" data-el="light" title="Light (5)">✨<span class="key">5</span></button>
+    <button class="elem-btn" data-el="dark" title="Dark (6)">🌑<span class="key">6</span></button>
+  </div>
+
+  <div class="action-pad">
+    <button class="act-btn" id="btnCast">CAST<small>HOLD</small></button>
+    <button class="act-btn" id="btnSpecial">SPECIAL<small>E</small><div class="cd-overlay" id="spCd"></div></button>
+    <button class="act-btn" id="btnBlock">WARD<small>RMB</small></button>
+    <button class="act-btn" id="btnDodge">DASH<small>SHIFT</small><div class="cd-overlay" id="dgCd"></div></button>
+    <button class="act-btn" id="btnJump">JUMP</button>
+  </div>
+</div>
+
+
+<!-- Pause Modal -->
+<div class="modal" id="pauseModal" style="display:none; z-index:25;">
+  <div class="card" style="max-width:360px;">
+    <div class="title" style="font-size:28px;">PAUSED</div>
+    <div class="subtitle">TAKE A BREATHER</div>
+    <div class="pause-actions">
+      <button class="play-btn" id="btnResume">RESUME DUEL</button>
+      <button class="sec-btn" id="btnRestartRound">RESTART ROUND</button>
+      <button class="sec-btn" id="btnChangeSetup">CHANGE MODE / MAGE</button>
+    </div>
+  </div>
+</div>
+
+<!-- Start / End Modal -->
+<div class="modal" id="menuModal">
+  <div class="card">
+    <div class="title">ARCANE DUEL</div>
+    <div class="subtitle">THE ELEMENTAL WAR · V10 FINAL</div>
+    <div class="streak-badge" id="streakBadge">WIN STREAK: 0</div>
+    <d
